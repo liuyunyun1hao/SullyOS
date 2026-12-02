@@ -35,6 +35,30 @@ function calling（例如携带 `tools` 就报 401），关闭它后首轮会直
 | **本地代理** | 本地 MCP（如 xiaohongshu-mcp）、或临时试用 | `node scripts/mcp-proxy.mjs`，代理 URL 填 `http://localhost:18061` |
 | **自己的 Cloudflare Worker** | 云端 MCP + 手机/不想在电脑跑东西 | 部署 [`worker/mcp-proxy/`](../worker/mcp-proxy/README.md) 到**自己的** CF 账号，代理 URL 填 Worker 地址，建议设 `PROXY_KEY` 防白嫖 |
 
+#### 打包成 App 之后（Capacitor 原生通道）
+
+安卓 APK 里的页面源站是 `https://localhost`（不是 `https://liuyunyun1hao.github.io`），
+而且 `127.0.0.1` 指**手机自身**，不是电脑。这时 `utils/mcpClient.ts` 会把 MCP 请求交给
+`utils/mcpNativeTransport.ts` 的 `CapacitorHttp` 原生通道：系统 HTTP 栈不受 WebView 的
+CORS / 混合内容约束，所以「服务器没允许 `https://localhost`」不再让请求失败。
+网页版（浏览器直接打开）仍然走原来的 `fetch`，行为不变。
+
+代价：`CapacitorHttp` 会把整个响应缓冲完再交给页面，不支持流式读取（SullyOS 的 MCP 客户端
+本来能边读 SSE 边等 `id`）。服务器发完结果就关闭响应（Streamable HTTP 常见实现）时无影响；
+若服务器保持 SSE 长连接不关，请求会挂到 60 秒超时，超时文案会说明这一点。
+
+失败提示按场景分支（`utils/mcpFailureHint.ts`）：
+
+| 场景 | 提示方向 |
+|------|----------|
+| App 内置版 + `reachability=reachable`（请求被拒） | 服务端可能按 Origin 白名单校验（如 Serein 的 `SEREIN_ALLOWED_ORIGINS`），把 `https://localhost` 加进去并重启 |
+| App 内置版 + `reachability=unreachable/timeout` | 服务没在这个手机上运行 / 被电池优化冻结 / 端口错，先去把服务拉起来 |
+| 网页版 + 直连失败 | 仍是原来的 CORS 主结论，代理为次选 |
+| 配了代理 | 只谈代理 URL / 代理密钥 |
+
+原生模式的连通性复检由 `probeMcpNativeReachability` 用同一个原生通道 `GET <origin>/` 完成：
+只回答「端口上有没有服务在听」，不碰 MCP 端点、不带鉴权。
+
 代理约定统一为 `<代理URL>?target=<url-encoded 服务器URL>`（可选 `X-Proxy-Key` 头）。
 **刻意不走中心 sfworker**：MCP 流量含用户的 Bearer Token / 自定义鉴权头，不应该经过项目方服务器。这条管的是客户端调用 MCP 服务器这一段。开了主动消息 2.0 时，MCP 配置（含 token 和自定义请求头）会同步到用户自己的 Worker，Worker 能解开；开了大陆连接优化时，这次同步经过官方中转（见下文「amsg2 后台路径」）。内置的麦当劳、瑞幸客户端不归这里管，它们经官方主代理 `/mcp/mcd`、`/mcp/luckin` 转发。
 
@@ -43,6 +67,8 @@ function calling（例如携带 `tools` 就报 401），关闭它后首轮会直
 | 职责 | 文件 |
 |------|------|
 | 协议客户端（握手/session/tools·list/call）+ 配置存储 | `utils/mcpClient.ts` |
+| 打包版原生 HTTP 传输（CapacitorHttp）+ 连通性复检 | `utils/mcpNativeTransport.ts` |
+| 失败提示话术分支（原生 / 网页 / 代理） | `utils/mcpFailureHint.ts` |
 | OpenAI 工具格式转换、跨服务器重名、系统提示块 | `utils/mcpToolBridge.ts` |
 | 设置板块入口与帮助弹窗 | `apps/Settings.tsx` 的 `MCP_USER_GUIDE_URL` |
 | MCP 管理面板 | `components/settings/McpConnectionConsole.tsx` |

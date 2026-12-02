@@ -28,6 +28,8 @@ import {
     type McpTransportTarget,
 } from './mcpFireCore';
 import { isWorkerReachableUrl } from './amsgToolPack';
+import { buildMcpFetchErrorHint, describeMcpTarget } from './mcpFailureHint';
+import { createNativeMcpFetch, isNativeMcpRuntime, probeMcpNativeReachability } from './mcpNativeTransport';
 
 export { MCP_REQUEST_TIMEOUT_MS, normalizeMcpToolArguments };
 export type { McpToolResult };
@@ -282,15 +284,47 @@ export const buildMcpRequestHeaders = (
     return headers;
 };
 
-/** 一次请求的目标：代理包装和请求头都是浏览器侧独有的，在这里落地后交给 core。 */
-const targetFor = (server: McpServerConfig): McpTransportTarget => ({
-    url: buildMcpFetchUrl(server),
-    headers: (sessionId, protocolVersion) => buildMcpRequestHeaders(server, sessionId, protocolVersion),
-    // 直连时 fetch 抛 TypeError 十有八九是 CORS，把排查方向直接告诉用户
-    fetchErrorHint: server.proxyUrl
-        ? '请检查代理 URL 是否可访问、代理密钥是否正确。'
-        : '很可能是浏览器 CORS 限制。请在这个服务器的「代理 URL」里配置代理（本地 node scripts/mcp-proxy.mjs 或自部署 worker/mcp-proxy）。',
-});
+/** 原生通道会把响应整体缓冲，SSE 长连接会表现为「卡住直到超时」，这里先把原因说清。 */
+const NATIVE_MCP_TIMEOUT_HINT = '原生通道要等响应结束才会交给界面：如果这个服务器的 SSE 一直保持连接不关闭，请求就会卡到超时。可以先重试，或在服务端改成「发完本次结果即关闭响应」。';
+
+let nativeFetchImpl: typeof fetch | null = null;
+const getNativeFetch = (): typeof fetch => {
+    if (!nativeFetchImpl) nativeFetchImpl = createNativeMcpFetch();
+    return nativeFetchImpl;
+};
+
+const currentPageOrigin = (): string => {
+    try { return window.location?.origin || ''; } catch { return ''; }
+};
+
+/**
+ * 一次请求的目标：代理包装、请求头和传输通道都是浏览器侧独有的，在这里落地后交给 core。
+ * 打包版（Capacitor）走 CapacitorHttp 原生通道绕开 WebView 的 CORS；网页版保持 fetch 不动。
+ */
+const targetFor = (server: McpServerConfig): McpTransportTarget => {
+    const native = isNativeMcpRuntime();
+    return {
+        url: buildMcpFetchUrl(server),
+        headers: (sessionId, protocolVersion) => buildMcpRequestHeaders(server, sessionId, protocolVersion),
+        ...(native ? { fetchImpl: getNativeFetch(), timeoutHint: NATIVE_MCP_TIMEOUT_HINT } : {}),
+        // 直连时 fetch 抛 TypeError 十有八九是 CORS —— 但打包版里 CORS、服务没起、被系统冻结
+        // 三种原因长得一模一样，所以原生环境先做一次原生通道的连通性复检再落话术。
+        fetchErrorHint: async () => {
+            const target = describeMcpTarget(server.url);
+            const proxyUrl = (server.proxyUrl || '').trim();
+            const verdict = native && !proxyUrl && server.url
+                ? await probeMcpNativeReachability(server.url)
+                : undefined;
+            return buildMcpFetchErrorHint({
+                native,
+                proxyUrl,
+                origin: currentPageOrigin(),
+                verdict,
+                target,
+            });
+        },
+    };
+};
 
 // ========== 公开 API ==========
 

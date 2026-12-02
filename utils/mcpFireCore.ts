@@ -393,11 +393,34 @@ export interface McpTransportTarget {
         protocolVersion: string | null,
     ) => Headers | Record<string, string>;
     /**
+     * 可替换的传输实现。打包成 App 后 WebView 的 fetch 受 CORS 约束，调用方可以换成
+     * CapacitorHttp 的原生通道；缺省（网页版 / worker）继续用全局 fetch，行为不变。
+     */
+    fetchImpl?: typeof fetch;
+    /**
      * fetch 当场抛异常（连不上 / 被浏览器拦下）时，附在报错后面的排查提示。
      * 代理和 CORS 都是浏览器侧才有的概念，话术由调用方给；worker 直连可以不传。
+     * 传函数时会被 await：原生环境要先做一次连通性复检，才知道该说「端口不通」
+     * 还是「Origin 被白名单挡了」。
      */
-    fetchErrorHint?: string;
+    fetchErrorHint?: string | ((error: unknown) => string | Promise<string>);
+    /** 超时（等待响应/读响应体）时追加的说明；原生缓冲式传输需要解释为什么会卡到超时。 */
+    timeoutHint?: string;
 }
+
+const timeoutError = (target: McpTransportTarget, timeoutMs: number): Error => {
+    const hint = target.timeoutHint ? `。${target.timeoutHint}` : '';
+    return new Error(`MCP 请求超时（${Math.round(timeoutMs / 1000)} 秒）${hint}`);
+};
+
+const resolveFetchErrorHint = async (
+    target: McpTransportTarget,
+    error: unknown,
+): Promise<string> => {
+    if (!target.fetchErrorHint) return '';
+    if (typeof target.fetchErrorHint === 'string') return target.fetchErrorHint;
+    try { return await target.fetchErrorHint(error); } catch { return ''; }
+};
 
 const buildRpcRequest = (
     session: McpSessionState,
@@ -489,15 +512,14 @@ const postCore = async (
     const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
     try {
         try {
-            resp = await fetch(target.url, {
+            resp = await (target.fetchImpl ?? fetch)(target.url, {
                 method: 'POST', headers, body: JSON.stringify(body), signal: controller.signal,
             });
         } catch (e: any) {
             target.signal?.throwIfAborted();
-            if (controller.signal.aborted) {
-                throw new Error(`MCP 请求超时（${Math.round(timeoutMs / 1000)} 秒）`);
-            }
-            const hint = target.fetchErrorHint || '';
+            if (controller.signal.aborted) throw timeoutError(target, timeoutMs);
+            // 原生环境的提示要先跑一次连通性复检，所以这里允许异步取话术。
+            const hint = await resolveFetchErrorHint(target, e);
             throw new Error(`MCP 请求失败: ${e?.message || e}。${hint}`);
         }
 
@@ -506,10 +528,8 @@ const postCore = async (
         const readText = async (): Promise<string> => {
             try { return await resp.text(); }
             catch (e) {
-            target.signal?.throwIfAborted();
-            if (controller.signal.aborted) {
-                    throw new Error(`MCP 请求超时（${Math.round(timeoutMs / 1000)} 秒）`);
-                }
+                target.signal?.throwIfAborted();
+                if (controller.signal.aborted) throw timeoutError(target, timeoutMs);
                 throw e;
             }
         };
@@ -538,9 +558,7 @@ const postCore = async (
             return { response: parseResp(text, ct) };
         } catch (e) {
             target.signal?.throwIfAborted();
-            if (controller.signal.aborted) {
-                throw new Error(`MCP 请求超时（${Math.round(timeoutMs / 1000)} 秒）`);
-            }
+            if (controller.signal.aborted) throw timeoutError(target, timeoutMs);
             throw e;
         }
     } finally {

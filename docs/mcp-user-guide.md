@@ -95,6 +95,15 @@ Access-Control-Expose-Headers: Mcp-Session-Id
 
 代理只做透明转发 + 补 CORS 头，约定为 `<代理URL>?target=<服务器URL>`。刻意不提供公共代理：MCP 流量含你的 Token，不应经过项目方服务器。
 
+### 用安卓 App（APK）而不是浏览器打开时
+
+App 内置版里 `127.0.0.1` 指**手机自身**，不是电脑；页面的 Origin 也变成 `https://localhost`。
+SullyOS 在 App 里会走原生 HTTP 通道，一般不再被 CORS 拦住，所以：
+
+- 报「连不上 / 端口不通」→ 服务没在手机上跑、被系统电池优化冻结（去设置里关掉它的电池优化），或端口写错；
+- 报「请求被拒绝」→ 服务端若按 Origin 白名单校验（例如 Serein 的 `SEREIN_ALLOWED_ORIGINS`），需要把 `https://localhost` 加进白名单并重启服务；
+- 服务在**电脑**上时，手机上的 `127.0.0.1` 连不到它——改用局域网 IP（如 `http://192.168.1.20:18217/...`）或走代理。
+
 ## 五、排查速查表
 
 | 症状 | 原因与解法 |
