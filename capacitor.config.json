@@ -15,5 +15,8 @@
       "style": "dark",
       "resizeOnFullScreen": true
     }
+  },
+  "android": {
+    "allowMixedContent": true
   }
 }
