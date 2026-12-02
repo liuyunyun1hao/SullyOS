@@ -36,6 +36,25 @@ export const isNativeMcpRuntime = (): boolean => {
     try { return !!Capacitor?.isNativePlatform?.(); } catch { return false; }
 };
 
+/** 把原生桥抛出来的各种形态（Error / {error} / 字符串 / 对象）压成一句能看的话。 */
+const describeNativeError = (e: any): string => {
+    if (!e) return 'unknown error';
+    if (typeof e === 'string') return e;
+    if (typeof e?.message === 'string' && e.message) return e.message;
+    if (typeof e?.error === 'string' && e.error) return e.error;
+    try {
+        const text = JSON.stringify(e);
+        return text && text !== '{}' ? text : String(e);
+    } catch {
+        return String(e);
+    }
+};
+
+/** CapacitorHttp 是核心插件，但个别壳里没注册；没注册就别硬走原生，退回普通 fetch。 */
+export const isCapacitorHttpAvailable = (): boolean => {
+    try { return !!Capacitor?.isPluginAvailable?.('CapacitorHttp'); } catch { return false; }
+};
+
 const toHeaderRecord = (init?: HeadersInit): Record<string, string> => {
     const out: Record<string, string> = {};
     new Headers(init).forEach((value, name) => { out[name] = value; });
@@ -92,6 +111,12 @@ export const createNativeMcpFetch = (opts: NativeMcpFetchOptions = {}): typeof f
             try { data = JSON.parse(rawBody); } catch { data = rawBody; }
         }
 
+        if (!isCapacitorHttpAvailable()) {
+            // 插件没注册时保持原来的 fetch 行为，至少网页链路还能用。
+            console.warn('[mcp-native] CapacitorHttp 不可用，回退到 fetch');
+            return fetch(input, init);
+        }
+
         let onAbort: (() => void) | undefined;
         try {
             const pending = CapacitorHttp.request({
@@ -125,6 +150,10 @@ export const createNativeMcpFetch = (opts: NativeMcpFetchOptions = {}): typeof f
                 status,
                 headers: toResponseHeaders(reply?.headers),
             });
+        } catch (e) {
+            const detail = describeNativeError(e);
+            console.warn('[mcp-native] CapacitorHttp 请求失败', url, detail, e);
+            throw new TypeError(`native-http: ${detail}`);
         } finally {
             if (onAbort) signal?.removeEventListener('abort', onAbort);
         }
