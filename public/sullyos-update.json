@@ -1,14 +1,14 @@
 {
   "schemaVersion": 1,
-  "versionCode": 30523,
-  "versionName": "3.5.23",
-  "apkUrl": "https://github.com/qegj567-cloud/SullyOS/releases/download/android-v3.5.23/SullyOS-Android-v3.5.23.apk",
-  "sha256": "c6a7bc7004303b8f83cd0c50b070b44d2c215045e0b46b46c6944f25307b21e5",
-  "sizeBytes": 103908784,
-  "publishedAt": "2026-11-24T04:54:08Z",
+  "versionCode": 30532,
+  "versionName": "3.5.32",
+  "apkUrl": "https://github.com/qegj567-cloud/SullyOS/releases/download/android-v3.5.32/SullyOS-Android-v3.5.32.apk",
+  "sha256": "09bb897b062add3db5711bcf7de1e7ece9d2b9abe3dd063f3cb801a34e66b629",
+  "sizeBytes": 111781265,
+  "publishedAt": "2026-11-30T20:06:29Z",
   "releaseNotes": [
-    "同步正式版 master b5bece1f：主动消息 2.0 对齐云端与本机提示词，新增能力表，后台任务可单独暂停",
-    "改进设置页、备份导出和分页恢复；安卓继续使用正式通道",
-    "沿用原签名，可覆盖升级；使用主动消息 2.0 的用户请在设置中单独更新后台至 2026-11-24"
+    "十一月开屏感谢信和致谢名录加入月报与工作手记。群聊历史和话题摘要可查看日期，正式版兼容金丝雀的字体与媒体备份。",
+    "金丝雀加入群聊小游戏，优化桌面组件尺寸选择，并修复连续发送多张原图时的回复问题。",
+    "补齐安卓 WebView 录音权限，接入系统闹钟。沿用原签名，可直接覆盖安装。"
   ]
 }

@@ -678,6 +678,7 @@ let LIKE520_MODE = 'char';
 let LIKE520_CHAR_NAME = '';
 let LIKE520_IS_SULLY = false;
 let LIKE520_DRAFT_KEY = ''; // 调用方可传唯一 draftKey 做草稿隔离（如彼方按 char.id）
+let creatorDraftEnabled = false;
 let LIKE520_SAVED_STATE = null;
 
 function applyLike520Init(init) {
@@ -691,6 +692,7 @@ function applyLike520Init(init) {
   LIKE520_CHAR_NAME = init.charName || '';
   LIKE520_IS_SULLY = !!init.isSully;
   LIKE520_DRAFT_KEY = init.draftKey || '';
+  creatorDraftEnabled = init.temporary !== true;
   LIKE520_SAVED_STATE = init.savedState?.selected ? JSON.parse(JSON.stringify(init.savedState)) : null;
   document.getElementById('btnRestoreSaved').style.display = LIKE520_SAVED_STATE ? '' : 'none';
   const titleCn = document.querySelector('.title-cn');
@@ -2081,7 +2083,7 @@ function renderTintedLayer(layerEl, src, tint) {
     if(Object.keys(tintCache).length>=48)delete tintCache[Object.keys(tintCache)[0]];
     tintCache[key] = out;
     appendCanvas(layerEl, out);
-  });
+  }).catch(err => { console.warn('[520][cc] layer load failed:', err && err.message ? err.message : err); });
 }
 
 /* ===== 眼睛染色（左右独立），同时画到主层 + overlay 层 ===== */
@@ -2099,7 +2101,7 @@ function renderEyesLayer(mainEl, overlayEl, src, tintL, tintR) {
     if(Object.keys(tintCache).length>=48)delete tintCache[Object.keys(tintCache)[0]];
     tintCache[key] = out;
     apply(out);
-  });
+  }).catch(err => { console.warn('[520][cc] eyes layer load failed:', err && err.message ? err.message : err); });
 }
 
 /* 图片对象缓存 — 避免每次染色都重新解码 base64 */
@@ -2109,12 +2111,17 @@ function loadImage(src) {
     if (imgCache[src] instanceof Promise) return imgCache[src];
     return Promise.resolve(imgCache[src]);
   }
-  const p = new Promise((resolve) => {
+  const p = new Promise((resolve, reject) => {
     const img = new Image();
     img.crossOrigin = "anonymous";
     img.onload = () => {
       imgCache[src] = img;
       resolve(img);
+    };
+    img.onerror = () => {
+      delete imgCache[src];
+      const safeSrc = typeof src === "string" && src.startsWith("data:") ? "data:[base64]" : String(src || "").slice(0, 120);
+      reject(new Error("贴图图层加载失败: " + safeSrc));
     };
     img.src = src;
   });
@@ -2300,7 +2307,7 @@ async function rollAndExport() {
     if (typeof html2canvas === "undefined") {
       await new Promise((res, rej) => {
         const s = document.createElement("script");
-        s.src = "https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js";
+        s.src = "../vendor/html2canvas-1.4.1.min.js";
         s.onload = res; s.onerror = rej;
         document.head.appendChild(s);
       });
@@ -2368,7 +2375,7 @@ async function captureAndShow() {
   if (typeof html2canvas === "undefined") {
     await new Promise((resolve, reject) => {
       const s = document.createElement("script");
-      s.src = "https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js";
+      s.src = "../vendor/html2canvas-1.4.1.min.js";
       s.onload = resolve; s.onerror = reject;
       document.head.appendChild(s);
     });
@@ -2717,7 +2724,7 @@ function getDraftKey() {
 }
 let saveDraftTimer = null;
 function saveDraft() {
-  if (!IS_EMBEDDED) return;
+  if (!IS_EMBEDDED || !creatorDraftEnabled) return;
   if (saveDraftTimer) clearTimeout(saveDraftTimer);
   saveDraftTimer = setTimeout(() => {
     try {
@@ -2807,7 +2814,7 @@ function applyFullState(d) {
 }
 
 function tryLoadDraft() {
-  if (!IS_EMBEDDED) return false;
+  if (!IS_EMBEDDED || !creatorDraftEnabled) return false;
   try {
     const raw = localStorage.getItem(getDraftKey());
     if (!raw) return false;
@@ -2825,6 +2832,7 @@ function tryLoadDraft() {
 }
 function clearDraft() {
   if (saveDraftTimer) { clearTimeout(saveDraftTimer); saveDraftTimer = null; }
+  if (IS_EMBEDDED && !creatorDraftEnabled) return;
   try { localStorage.removeItem(getDraftKey()); } catch {}
 }
 /* 把所有会改 state 的入口都钩一下：renderPanel / renderColorPicker / renderFlipButton 后的 onclick 改完 state 后调 saveDraft */
