@@ -46,4 +46,8 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- 语音识别（@capacitor-community/speech-recognition，语音通话/语音输入） -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- 定位（@capacitor/geolocation 与 WebView navigator.geolocation 都需要在 manifest 声明，
+         否则系统权限页里根本不会出现「位置信息」，运行时请求会直接失败） -->
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
 </manifest>
